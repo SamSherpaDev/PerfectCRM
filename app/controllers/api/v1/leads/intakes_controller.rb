@@ -219,8 +219,8 @@ module Api
 
         def seconds_to_submit(payload)
           timing = payload["timing"].is_a?(Hash) ? payload["timing"] : {}
-          started = Time.zone.parse(timing["started_at"].to_s) rescue nil
-          submitted = Time.zone.parse(timing["submitted_at"].to_s) rescue nil
+          started = ::Leads::SpamSignals.parse_time(timing["started_at"])
+          submitted = ::Leads::SpamSignals.parse_time(timing["submitted_at"])
           return nil unless started && submitted
 
           submitted - started
@@ -240,11 +240,20 @@ module Api
           client_info = payload["client"].is_a?(Hash) ? payload["client"] : {}
           consent = payload["consent"]
 
+          now = Time.current
+          # Designer and quiz messages are written by the page, so the same
+          # words from several senders mean nothing there.
+          delivery = ::Leads::SpamSignals.delivery_hits(
+            email: fields[:email], message: payload["message"].to_s, received_at: now,
+            timing: timing, user_agent: request.user_agent,
+            browser: caller_name == "website_form", templated: structured.present?
+          )
           score, hits = ::Leads.suspicion_hits(
             name: fields[:name], email: fields[:email],
             message: payload["message"].to_s,
             seconds_to_submit: seconds_to_submit(payload),
-            honeypot: payload["honeypot"]
+            honeypot: payload["honeypot"],
+            delivery: delivery
           )
           auto_archived = ::Leads.auto_archive?(hits)
           attribution = attribution.merge("relay" => caller_name) if caller_name != "website_form"
@@ -255,7 +264,6 @@ module Api
 
           placement = payload["placement"].to_s.strip.presence
           placement = nil unless ::Lead::PLACEMENTS.include?(placement)
-          now = Time.current
 
           dropdown_updates, dropdown_trip_meta, dropdown_party_meta = ::Leads.extract_inquiry_dropdowns(payload)
           dropdown_trip_meta.compact!

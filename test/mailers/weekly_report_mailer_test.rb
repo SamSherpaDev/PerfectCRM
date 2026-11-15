@@ -35,6 +35,22 @@ class WeeklyReportMailerTest < ActionMailer::TestCase
     [ text, html, mail.subject ].each { |part| assert_not_includes part, "\u2014" }
   end
 
+  test "the spam check line shows in both formats only in a week with spam" do
+    Lead.create!(name: "Ama Dorje", source: "google_ads", received_at: Time.zone.local(2026, 9, 15, 10))
+    mail = WeeklyReportMailer.weekly
+    [ mail.text_part.body.decoded, mail.html_part.body.decoded ].each { |part| assert_not_includes part, "Spam check" }
+
+    Lead.create!(name: "Spam One", source: "website_form", received_at: Time.zone.local(2026, 9, 16, 10)).mark_as_spam!
+    Lead.create!(name: "Flagged", source: "website_form", received_at: Time.zone.local(2026, 9, 16, 11), tag_list: Lead::SUSPECTED_SPAM_TAG)
+    mail = WeeklyReportMailer.weekly
+    line = "Spam check: 1 real inquiry; 0 archived as spam by the rules, 1 marked as spam by hand, 1 flagged for a look, " \
+      "0 put back as not spam. A real inquiry caught by mistake can be put back from Leads, Archived."
+    assert_includes mail.text_part.body.decoded, "#{line}\n"
+    html = mail.html_part.body.decoded
+    assert_includes html, line
+    assert_includes html, %(href="http://example.com/leads?tab=archived")
+  end
+
   test "Monday report displays owner fit beside unchanged qualified counts in both formats" do
     Lead.create!(name: "Owner reviewed", source: "google_ads", owner_fit_at_inquiry: "possible",
       received_at: Time.zone.local(2026, 9, 15))

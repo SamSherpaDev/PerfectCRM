@@ -28,7 +28,7 @@ class ApiV1LeadsDetailsTest < ActionDispatch::IntegrationTest
 
   def post_details(body, headers: {})
     post "/api/v1/leads/intake/details", params: body.is_a?(String) ? body : JSON.generate(body),
-      headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key }.merge(headers)
+      headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key, "User-Agent" => BROWSER_AGENT }.merge(headers)
   end
 
   test "valid details update only the provided fields and append a note" do
@@ -485,5 +485,39 @@ class ApiV1LeadsDetailsTest < ActionDispatch::IntegrationTest
     assert_equal metadata, @lead.metadata
     assert_equal attribution, @lead.metadata["attribution"]
     assert_nil @lead.timing_unknown
+  end
+
+  test "the 11th details post from one address in 10 minutes gets 429 with retry-after" do
+    leads = 11.times.map do |n|
+      id = SecureRandom.uuid
+      Lead.create!(name: "Guest #{n}", email: "guest#{n}@example.com", source: "website_form",
+        external_ref: "website_form:#{id}", received_at: Time.current)
+      id
+    end
+    leads.first(10).each do |id|
+      post_details details_body("submission_id" => id)
+      assert_response :ok
+    end
+    post_details details_body("submission_id" => leads.last)
+    assert_response :too_many_requests
+    assert_equal "rate_limited", response.parsed_body["error"]
+    assert response.headers["Retry-After"].to_i.positive?
+  end
+
+  test "the 11th details post for one sender email in an hour gets 429 from any address" do
+    10.times do |n|
+      post_details details_body("party" => { "size" => 1 + (n % 4) }), headers: { "X-Forwarded-For" => "203.0.113.#{n + 1}" }
+      assert_response :ok
+    end
+    post_details details_body, headers: { "X-Forwarded-For" => "203.0.113.200" }
+    assert_response :too_many_requests
+    assert_equal "rate_limited", response.parsed_body["error"]
+    assert response.headers["Retry-After"].to_i.positive?
+
+    other_id = SecureRandom.uuid
+    Lead.create!(name: "Other Guest", email: "other@example.com", source: "website_form",
+      external_ref: "website_form:#{other_id}", received_at: Time.current)
+    post_details details_body("submission_id" => other_id), headers: { "X-Forwarded-For" => "203.0.113.200" }
+    assert_response :ok
   end
 end

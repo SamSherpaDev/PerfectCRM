@@ -117,6 +117,7 @@ class LeadSpamSystemTest < ApplicationSystemTestCase
       req["Content-Type"] = "application/json"
       req["Origin"] = "https://www.sherpaholidays.com"
       req["X-Sherpa-Site-Key"] = settings.site_key
+      req["User-Agent"] = BROWSER_AGENT
       req.body = JSON.generate(payload)
       Leads::MailDomain.stub(:status, :valid) do
         Net::HTTP.start(uri.host, uri.port) { |http| http.request(req) }
@@ -127,19 +128,19 @@ class LeadSpamSystemTest < ApplicationSystemTestCase
       schema: "sherpa.inquiry.v2", submission_id: "550e8400-e29b-41d4-a716-446655440991", placement: "landing",
       contact: { name: "Speedy Bot", email: "speedy@example.com" }, message: "Fast bot inquiry",
       consent: { contact: true, contact_at: "2026-04-17T18:02:11Z", text_version: "v2" },
-      timing: { started_at: "2026-04-17T18:02:10Z", submitted_at: "2026-04-17T18:02:11Z" }, honeypot: ""
+      timing: form_timing(1), honeypot: ""
     )
     post_intake.call(
       schema: "sherpa.inquiry.v2", submission_id: "550e8400-e29b-41d4-a716-446655440992", placement: "landing",
       contact: { name: "Maya Sherpa", email: "maya@example.com" }, message: "Planning an October trek for two.",
       consent: { contact: true, contact_at: "2026-04-17T18:02:25Z", text_version: "v2" },
-      timing: { started_at: "2026-04-17T18:02:00Z", submitted_at: "2026-04-17T18:02:25Z" }, honeypot: ""
+      timing: form_timing(25), honeypot: ""
     )
     post_intake.call(
       schema: "sherpa.inquiry.v2", submission_id: "550e8400-e29b-41d4-a716-446655440993", placement: "landing",
       contact: { name: "Maya Sherpa", email: "maya@example.com" }, message: "Planning an October trek for two!",
       consent: { contact: true, contact_at: "2026-04-17T18:05:25Z", text_version: "v2" },
-      timing: { started_at: "2026-04-17T18:05:00Z", submitted_at: "2026-04-17T18:05:25Z" }, honeypot: ""
+      timing: form_timing(25), honeypot: ""
     )
 
     visit leads_path

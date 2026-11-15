@@ -52,7 +52,7 @@ class ApiV1LeadsTripQuizIntakeTest < ActionDispatch::IntegrationTest
       "message" => "Find your perfect trip: email match requested\nMatch: 15-Day Nepal Cultural and Wildlife Tour (nepal-cultural-wildlife-tour)",
       "consent" => { "contact" => true, "contact_at" => "2026-11-02T18:06:40Z", "text_version" => "2026-09-consent-v2" },
       "page" => { "url" => "https://www.sherpaholidays.com/pages/find-your-perfect-trip" },
-      "timing" => { "started_at" => "2026-11-02T18:02:58Z", "submitted_at" => "2026-11-02T18:06:41Z" },
+      "timing" => form_timing,
       "honeypot" => "",
       "client" => { "version" => "trip-quiz-1" },
       "quiz" => QUIZ.deep_dup
@@ -62,13 +62,13 @@ class ApiV1LeadsTripQuizIntakeTest < ActionDispatch::IntegrationTest
   def post_intake(body, email_status: :valid)
     Leads::MailDomain.stub(:status, email_status) do
       post "/api/v1/leads/intake", params: JSON.generate(body),
-        headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key }
+        headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key, "User-Agent" => BROWSER_AGENT }
     end
   end
 
   def post_details(body)
     post "/api/v1/leads/intake/details", params: JSON.generate(body.merge("schema" => "sherpa.inquiry.details.v1")),
-      headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key }
+      headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key, "User-Agent" => BROWSER_AGENT }
   end
 
   test "a trip quiz inquiry stores its answers and matched trip on the lead" do

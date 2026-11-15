@@ -104,7 +104,8 @@ class ExportsRequestsTest < ActionDispatch::IntegrationTest
     headers = {
       "CONTENT_TYPE" => "application/json",
       "Origin" => "https://www.sherpaholidays.com",
-      "X-Sherpa-Site-Key" => settings.site_key
+      "X-Sherpa-Site-Key" => settings.site_key,
+      "User-Agent" => BROWSER_AGENT
     }
     submission_id = SecureRandom.uuid
     Leads::MailDomain.stub(:status, :valid) do
@@ -115,7 +116,7 @@ class ExportsRequestsTest < ActionDispatch::IntegrationTest
         message: "=Two travelers, \"spring\"\nFlexible dates", placement: "landing",
         consent: { contact: true, contact_at: "2026-09-14T18:06:40Z", text_version: "2026-09-v2" },
         attribution: { gclid: "click-id", utm_campaign: "nepal-2027" },
-        timing: { started_at: "2026-09-14T18:05:58Z", submitted_at: "2026-09-14T18:06:40Z" },
+        timing: form_timing,
         page: { url: "https://www.sherpaholidays.com/contact?gclid=click-id" }
       }), headers: headers
     end

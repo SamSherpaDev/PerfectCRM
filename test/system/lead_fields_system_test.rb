@@ -20,7 +20,7 @@ class LeadFieldsSystemTest < ApplicationSystemTestCase
         contact: { name: "Website Visitor #{index}", email: "visitor#{index}@example.com", phone_raw: raw },
         trip: { handle: "nepal", title: "Nepal journey" }, message: "A spring trip please",
         consent: { contact: true, contact_at: Time.current.iso8601, text_version: "v2" },
-        timing: { started_at: 30.seconds.ago.iso8601, submitted_at: Time.current.iso8601 },
+        timing: form_timing(30),
         page: { template: "page.contact", locale: "en-US" }, honeypot: "" }
       response = api_post("/api/v1/leads/intake", body, settings.site_key)
       assert_equal "202", response.code, response.body
@@ -59,7 +59,7 @@ class LeadFieldsSystemTest < ApplicationSystemTestCase
     end
     foreign = api_post("/api/v1/leads/intake", { schema: "sherpa.inquiry.v2", submission_id: SecureRandom.uuid, placement: "landing",
       contact: { name: "UK visitor", email: "uk@example.com", phone_raw: "020 7946 0958", country: "GB" }, message: "Hello",
-      timing: { started_at: 30.seconds.ago.iso8601, submitted_at: Time.current.iso8601 },
+      timing: form_timing(30),
       consent: { contact: true, contact_at: Time.current.iso8601, text_version: "v2" }, honeypot: "" }, settings.site_key)
     assert_equal "202", foreign.code
     lead = Lead.find(JSON.parse(foreign.body).fetch("id"))
@@ -135,6 +135,7 @@ class LeadFieldsSystemTest < ApplicationSystemTestCase
     request["Content-Type"] = "application/json"
     request["Origin"] = "https://www.sherpaholidays.com"
     request["X-Sherpa-Site-Key"] = key
+    request["User-Agent"] = BROWSER_AGENT
     request.body = JSON.generate(body)
     Leads::MailDomain.stub(:status, :valid) do
       Net::HTTP.start(uri.host, uri.port) { |http| http.request(request) }

@@ -30,6 +30,11 @@ module WeeklyReport
 
     Period = Struct.new(:label, :inquiries, :qualified, :booked, :travelers, keyword_init: true)
     TripRow = Struct.new(:trip, :inquiries, :qualified, :booked, keyword_init: true)
+    SpamWatch = Struct.new(:real, :caught, :marked, :flagged, :restored, keyword_init: true) do
+      def any?
+        (caught + marked + flagged + restored).positive?
+      end
+    end
 
     attr_reader :week_start, :week_end, :today
 
@@ -208,6 +213,28 @@ module WeeklyReport
 
     def honeypot_caught_count
       ::Leads.honeypot_catches_count(range)
+    end
+
+    # The week's spam next to its real inquiries, so a real inquiry caught by
+    # mistake gets noticed: `caught` were archived by the rules on arrival,
+    # `marked` by a person, `flagged` still wait for a look, and `restored`
+    # were put back as not spam during the week. Tests are left out.
+    def spam_watch
+      @spam_watch ||= begin
+        received = Lead.where(is_test: false)
+          .where("COALESCE(received_at, leads.created_at) BETWEEN ? AND ?", range.first, range.last)
+        spam = received.where.not(spam_marked_at: nil)
+        caught = spam.where(id: ::Leads.auto_archived_lead_ids).count
+        SpamWatch.new(
+          real: total.inquiries,
+          caught: caught,
+          marked: spam.count - caught,
+          flagged: received.where(spam_marked_at: nil, id: spam_lead_ids).count,
+          restored: ActivityEvent.where(subject_type: "Lead", kind: "spam_review", occurred_at: range)
+            .where("json_valid(activity_events.metadata) AND json_extract(activity_events.metadata, '$.verdict') = 'not_spam'")
+            .distinct.count(:subject_id)
+        )
+      end
     end
 
     # AI fit against the captain's own call over the last four weeks:
