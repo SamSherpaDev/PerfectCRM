@@ -75,6 +75,26 @@ end
 
 Selenium::WebDriver::Window.prepend(NarrowViewportResize)
 
+# Chrome 158+ rejects the wildcard origin Capybara 3.40 passes to
+# Storage.clearDataForOrigin at the end of every session reset ("* is not a
+# valid URL"). Clear the same data explicitly: all cookies, plus local storage
+# for the app server's origin, which is the only origin the tests write to.
+module ChromeWildcardStorageClear
+  private
+
+  def execute_cdp(cmd, params = {})
+    return super unless cmd == "Storage.clearDataForOrigin" && params[:origin] == "*"
+
+    super("Network.clearBrowserCookies")
+    return unless params[:storageTypes].to_s.split(",").include?("local_storage")
+
+    origin = Capybara.current_session.server&.base_url
+    super(cmd, origin: origin, storageTypes: "local_storage") if origin
+  end
+end
+
+Capybara::Selenium::Driver::ChromeDriver.prepend(ChromeWildcardStorageClear)
+
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   DEFAULT_SCREEN_SIZE = [ 1400, 1400 ].freeze
 

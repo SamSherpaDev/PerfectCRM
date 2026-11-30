@@ -9,7 +9,7 @@ class LeadsTest < ActiveSupport::TestCase
     assert_nil Leads.verify_relay_signature("{}", "#{signature},invalid", secret: secret)
   end
 
-  test "suspicion_hits auto-archives only honeypot and fast submits and flags other hits" do
+  test "suspicion_hits auto-archives honeypot, fast submits, and any two soft signs; one soft sign or flag-only signs only flag" do
     score, hits = Leads.suspicion_hits(name: "Anna Lindqvist", email: "anna@example.com", message: "Spring trek", seconds_to_submit: 12.4)
     assert_equal [ 0, [] ], [ score, hits ]
     assert_not Leads.auto_archive?(hits)
@@ -17,10 +17,25 @@ class LeadsTest < ActiveSupport::TestCase
     score, hits = Leads.suspicion_hits(name: "Anna Lindqvist", email: "anna@example.com", message: "Spring trek", seconds_to_submit: nil)
     assert_equal [ 0, [] ], [ score, hits ]
 
+    score, hits = Leads.suspicion_hits(name: "Annalindqvist", email: "annalindqvist@example.com", message: "Spring trek", seconds_to_submit: 12.4)
+    assert_equal [ 25, [ :name_matches_email ] ], [ score, hits ]
+    assert_not Leads.auto_archive?(hits)
+
     score, hits = Leads.suspicion_hits(name: "Annalindqvist", email: "annalindqvist@mailinator.com", message: "Spring trek", seconds_to_submit: 12.4)
     assert_equal [ 50, [ :name_matches_email, :disposable_domain ] ], [ score, hits ]
-    assert_not Leads.auto_archive?(hits)
+    assert Leads.auto_archive?(hits)
     assert_equal "Name matches email, Disposable email domain", Leads.spam_reason(hits)
+
+    score, hits = Leads.suspicion_hits(name: "Anna Lindqvist", email: "anna@example.com", message: "Spring trek", seconds_to_submit: 12.4,
+      delivery: [ :timing_missing, "automated_client", :timing_missing ])
+    assert_equal [ 50, [ :timing_missing, :automated_client ] ], [ score, hits ]
+    assert_not Leads.auto_archive?(hits.map(&:to_s)), "flag-only signs never archive"
+    assert_equal "No form timing sent, Sent by a script or automated browser", Leads.spam_reason(hits)
+    assert_not Leads.auto_archive?(%w[timing_missing automated_client gibberish_message name_matches_email])
+    assert_not Leads.auto_archive?(%w[timing_mismatch name_matches_email]), "a stale send stamp never archives"
+    assert Leads.auto_archive?(%w[automated_client timing_mismatch name_matches_email disposable_domain])
+    assert_not Leads.auto_archive?(%w[name_matches_email name_matches_email]), "one sign counted twice is still one sign"
+    assert_not Leads.auto_archive?(nil)
 
     score, hits = Leads.suspicion_hits(name: "Anna Lindqvist", email: "anna@example.com", message: "Spring trek", seconds_to_submit: 1.5)
     assert_equal [ 25, [ :too_fast ] ], [ score, hits ]
@@ -37,8 +52,19 @@ class LeadsTest < ActiveSupport::TestCase
     two = "See https://www.sherpaholidays.com/a and www.sherpaholidays.com/b"
     assert_equal [ 0, [] ], Leads.suspicion_hits(name: "Anna Lindqvist", email: "anna@example.com", message: two, seconds_to_submit: 12.4)
 
-    three = "#{two} and http://example.com/c"
+    three = "Our plan is in these, please read them: #{two} and http://example.com/c"
     assert_equal [ 25, [ :many_links ] ], Leads.suspicion_hits(name: "Anna Lindqvist", email: "anna@example.com", message: three, seconds_to_submit: 12.4)
+
+    bare = "#{two} and http://example.com/c"
+    score, hits = Leads.suspicion_hits(name: "Anna Lindqvist", email: "anna@example.com", message: bare, seconds_to_submit: 12.4)
+    assert_equal [ 50, [ :many_links, :link_only ] ], [ score, hits ]
+    assert Leads.auto_archive?(hits)
+  end
+
+  test "every spam sign has a plain label" do
+    signs = %i[honeypot too_fast many_links name_matches_email link_only advert_message repeated_message gibberish_name
+      gibberish_message disposable_domain timing_missing timing_mismatch automated_client]
+    assert_equal signs.map(&:to_s).sort, Leads::SPAM_HIT_LABELS.keys.sort
   end
 end
 

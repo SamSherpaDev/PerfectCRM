@@ -5,7 +5,7 @@ module Api
     module Leads
       # POST /api/v1/leads/intake/details - optional trip, source, acquisition
       # and free-call window details posted after a successful send. Same auth
-      # and CORS as intake; separate IP limit, no email limit.
+      # and CORS as intake; its own IP limit plus a limit per sender email.
       # Contract: docs/leads-intake.md.
       class DetailsController < BaseController
         def preflight
@@ -31,6 +31,7 @@ module Api
           lead = ::Lead.find_by(external_ref: "website_form:#{submission_id}") ||
             ::Leads.find_by_merged_submission_id(submission_id)
           return render json: { error: "not_found" }, status: :not_found unless lead
+          return unless check_details_sender_limit!(lead)
 
           received = lead.received_at || lead.created_at
           if received && received < 24.hours.ago

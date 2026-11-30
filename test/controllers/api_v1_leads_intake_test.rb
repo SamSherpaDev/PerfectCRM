@@ -28,7 +28,7 @@ class ApiV1LeadsIntakeTest < ActionDispatch::IntegrationTest
       "consent" => { "contact" => true, "contact_at" => "2026-09-14T18:06:40Z", "text_version" => "2026-09-consent-v2" },
       "attribution" => { "utm_campaign" => "private-nepal-us-2027" },
       "page" => { "url" => "https://www.sherpaholidays.com/pages/private-nepal-tours" },
-      "timing" => { "started_at" => "2026-09-14T18:05:58Z", "submitted_at" => "2026-09-14T18:06:41Z" },
+      "timing" => form_timing,
       "honeypot" => "",
       "client" => { "version" => "inquiry-form@1.0.0" }
     }.deep_merge(overrides)
@@ -52,7 +52,7 @@ class ApiV1LeadsIntakeTest < ActionDispatch::IntegrationTest
   def post_intake(body, headers: {}, dns: FakeResolver.new)
     Leads::MailDomain.stub(:resolver, dns) do
       post "/api/v1/leads/intake", params: body.is_a?(String) ? body : JSON.generate(body),
-        headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key }.merge(headers)
+        headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key, "User-Agent" => BROWSER_AGENT }.merge(headers)
     end
   end
 
@@ -245,7 +245,7 @@ class ApiV1LeadsIntakeTest < ActionDispatch::IntegrationTest
     end
     assert_equal true, lead.metadata.dig("acquisition", "permission", "measurement")
     assert_equal "https://www.sherpaholidays.com/pages/contact", lead.metadata.dig("acquisition", "submission_page", "landing_url")
-    headers = { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key }
+    headers = { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key, "User-Agent" => BROWSER_AGENT }
     post "/api/v1/leads/intake/details", headers: headers, params: JSON.generate({
       schema: "sherpa.inquiry.details.v1", submission_id: body["submission_id"],
       trip: { month: 4, year: 2027, timing_unknown: false, budget_band: "4000_7000" }, party: { size: 3 }
@@ -277,7 +277,7 @@ class ApiV1LeadsIntakeTest < ActionDispatch::IntegrationTest
     assert_equal "trip_page", lead.placement
     post "/api/v1/leads/intake/details", params: JSON.generate({ schema: "sherpa.inquiry.details.v1",
       submission_id: body["submission_id"], source_answer: { code: "search", question_version: "how-heard-v1" } }),
-      headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key }
+      headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key, "User-Agent" => BROWSER_AGENT }
     assert_response :ok
     assert_equal "search", lead.reload.reported_source_code
     assert_nil lead.party_size
@@ -458,7 +458,7 @@ class ApiV1LeadsIntakeTest < ActionDispatch::IntegrationTest
 
     fast_body = intake_body(
       "contact" => { "name" => "Speed Bot", "email" => "speedbot@example.com" },
-      "timing" => { "started_at" => "2026-09-14T18:06:40Z", "submitted_at" => "2026-09-14T18:06:41Z" }
+      "timing" => form_timing(1)
     )
     post_intake fast_body
     assert_response :accepted
@@ -638,6 +638,19 @@ class ApiV1LeadsIntakeTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "a made-up forwarded address cannot dodge the per-address limit" do
+    with_memory_cache do
+      10.times do |n|
+        post_intake intake_body("contact" => { "name" => "Visitor #{n}", "email" => "visitor#{n}@example.com" }, "message" => "Question number #{n} about a trek."),
+          headers: { "X-Forwarded-For" => "198.51.100.#{n}, 203.0.113.9" }
+        assert_response :accepted
+      end
+      post_intake intake_body("contact" => { "name" => "Visitor X", "email" => "visitorx@example.com" }),
+        headers: { "X-Forwarded-For" => "198.51.100.77, 203.0.113.9" }
+      assert_response :too_many_requests
+    end
+  end
+
   test "the 4th request for one email in an hour gets 429" do
     with_memory_cache do
       # Each distinct inquiry opens its own lead, and every attempt
@@ -693,7 +706,7 @@ class ApiV1LeadsIntakeTest < ActionDispatch::IntegrationTest
     # Step 2 details submitted under the merged duplicate submission_id still attach to the existing lead.
     post "/api/v1/leads/intake/details",
       params: JSON.generate({ schema: "sherpa.inquiry.details.v1", submission_id: duplicate_submission_id, party: { size: 4 } }),
-      headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key }
+      headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key, "User-Agent" => BROWSER_AGENT }
     assert_response :ok
     assert_equal 4, lead.reload.party_size
   end
@@ -775,7 +788,7 @@ class ApiV1LeadsIntakeTest < ActionDispatch::IntegrationTest
   end
 
   test "only an auto-archived resubmission merges into an archived spam lead; flag-only and clean ones open a lead in New" do
-    fast = { "started_at" => "2026-09-14T18:06:40Z", "submitted_at" => "2026-09-14T18:06:41Z" }
+    fast = form_timing(1)
     contact = { "name" => "Pemba", "email" => "pemba@example.com" }
     post_intake intake_body("contact" => contact, "timing" => fast)
     assert_response :accepted
@@ -819,7 +832,7 @@ class ApiV1LeadsIntakeTest < ActionDispatch::IntegrationTest
 
   test "a rushed submit under 3s is saved but archived and marked spam with its reason" do
     body = intake_body(
-      "timing" => { "started_at" => "2026-09-14T18:06:40Z", "submitted_at" => "2026-09-14T18:06:41Z" }
+      "timing" => form_timing(1)
     )
     post_intake body
     assert_response :accepted
@@ -837,22 +850,121 @@ class ApiV1LeadsIntakeTest < ActionDispatch::IntegrationTest
     assert_includes review.summary, "Submitted under 3s"
   end
 
-  test "missing, invalid, or non-ISO timing is not a spam signal" do
+  test "missing or unreadable form timing flags a browser send for a look; a signed relay is never judged on it" do
     [
       intake_body.except("timing"),
       intake_body.merge("timing" => {}),
-      intake_body("timing" => { "started_at" => "not-a-timestamp", "submitted_at" => "2026-09-14T18:06:41Z" }),
-      intake_body("timing" => { "started_at" => "2026-09-14 18:05:58", "submitted_at" => "2026-09-14 18:06:41" })
+      intake_body("timing" => { "started_at" => "not-a-timestamp" })
     ].each_with_index do |body, idx|
-      body = body.deep_merge("contact" => { "email" => "timing#{idx}@example.com" })
+      body = body.deep_merge("contact" => { "email" => "timing#{idx}@example.com" }, "message" => "Timing case #{idx}: a spring trek for two.")
       post_intake body
       assert_response :accepted
+      assert_equal false, response.parsed_body["conversion"]
       lead = Lead.last
-      assert_equal 0, lead.spam_score
-      assert_not lead.suspected_spam?
+      assert_equal [ "timing_missing" ], lead.suspicion_hits
+      assert lead.suspected_spam?
       assert_not lead.archived?
-      assert lead.lead_notifications.exists?(event: "auto_first_reply")
+      assert lead.lead_notifications.exists?(event: "email_copy")
     end
+
+    raw = JSON.generate(intake_body("contact" => { "email" => "relayed@example.com" }).except("timing"))
+    post_intake raw, headers: relay_headers(raw).merge("Origin" => "", "X-Sherpa-Site-Key" => "", "User-Agent" => "n8n")
+    assert_response :accepted
+    assert_equal true, response.parsed_body["conversion"]
+    assert_empty Lead.last.suspicion_hits
+  end
+
+  test "the form's send stamp is checked against the server clock: a stale or replayed stamp is flagged" do
+    post_intake intake_body("timing" => { "started_at" => "2026-09-14T18:05:58Z", "submitted_at" => "2026-09-14T18:06:41Z" })
+    assert_response :accepted
+    assert_equal false, response.parsed_body["conversion"]
+    lead = Lead.last
+    assert_equal [ "timing_mismatch" ], lead.suspicion_hits
+    assert_equal "Form clock does not match arrival", lead.spam_reason
+    assert_not lead.archived?
+
+    ahead = 8.minutes.from_now
+    post_intake intake_body(
+      "contact" => { "email" => "fastclock@example.com" }, "message" => "My laptop clock runs a little fast.",
+      "timing" => { "started_at" => (ahead - 50).utc.iso8601, "submitted_at" => ahead.utc.iso8601 }
+    )
+    assert_response :accepted
+    assert_equal true, response.parsed_body["conversion"]
+    assert_empty Lead.last.suspicion_hits
+  end
+
+  test "flag-only signs never archive: a scripted post with no timing, a stripped User-Agent, a random-letter message" do
+    [
+      [ intake_body.except("timing"), { "User-Agent" => "python-requests/2.32.0" }, %w[timing_missing automated_client] ],
+      [ intake_body("contact" => { "name" => "annalee", "email" => "annalee@gmail.com" }), { "User-Agent" => "" },
+        %w[name_matches_email automated_client] ],
+      [ intake_body("contact" => { "name" => "kQzVbWpLmTrXnDfGh", "email" => "someone@example.com" }, "message" => "hGtRwQpLmNbVcXz"), {},
+        %w[gibberish_name gibberish_message] ]
+    ].each do |body, headers, signs|
+      post_intake body, headers: headers
+      assert_response :accepted
+      assert_equal false, response.parsed_body["conversion"]
+      lead = Lead.last
+      assert_equal signs, lead.suspicion_hits
+      assert lead.suspected_spam?
+      assert_not lead.archived?, signs.inspect
+      assert_nil lead.spam_marked_at
+      assert lead.lead_notifications.exists?(event: "email_copy")
+    end
+  end
+
+  test "two soft signs together are archived as spam and stay restorable" do
+    assert_no_enqueued_jobs only: AdConversions::LeadJob do
+      post_intake intake_body("contact" => { "name" => "kQzVbWpLmTrXnDfGh", "email" => "kqzvbwplmtrxndfgh@example.com" })
+    end
+    assert_response :accepted
+    assert_equal false, response.parsed_body["conversion"]
+    lead = Lead.last
+    assert_equal %w[name_matches_email gibberish_name], lead.suspicion_hits
+    assert_equal 50, lead.spam_score
+    assert lead.archived?
+    assert lead.spam_marked_at.present?
+    assert_empty lead.lead_notifications
+    review = lead.activity_events.find_by(kind: "spam_review")
+    assert_equal "automation", review.metadata["actor"]
+    assert_includes review.summary, "Name matches email, Random-letter name"
+
+    lead.mark_not_spam!
+    assert_not lead.reload.archived?
+    assert_not lead.suspected_spam?
+  end
+
+  test "one new soft sign alone only flags: a bare link, an advert, a random-letter name" do
+    {
+      "link_only" => { "message" => "https://cheap-deals.example/win" },
+      "advert_message" => { "message" => "We offer SEO and web design. Boost your traffic and get on the first page of Google." },
+      "gibberish_name" => { "contact" => { "name" => "kQzVbWpLmTrXnDfGh" } }
+    }.each_with_index do |(sign, overrides), idx|
+      post_intake intake_body("contact" => { "email" => "soft#{idx}@example.com" }).deep_merge(overrides)
+      assert_response :accepted
+      assert_equal false, response.parsed_body["conversion"]
+      lead = Lead.last
+      assert_equal [ sign ], lead.suspicion_hits
+      assert_equal 25, lead.spam_score
+      assert lead.suspected_spam?
+      assert_not lead.archived?
+      assert_nil lead.spam_marked_at
+      assert lead.lead_notifications.exists?(event: "email_copy")
+    end
+  end
+
+  test "the same long message from a third sender is flagged; the first two are not" do
+    advert = "Hello, we are a leading provider and would love to talk about a partnership with you."
+    %w[first second].each do |sender|
+      post_intake intake_body("contact" => { "name" => "Sender #{sender}", "email" => "#{sender}@example.com" }, "message" => advert)
+      assert_response :accepted
+      assert_empty Lead.last.suspicion_hits
+    end
+    post_intake intake_body("contact" => { "name" => "Sender third", "email" => "third@example.com" }, "message" => advert)
+    assert_response :accepted
+    assert_equal false, response.parsed_body["conversion"]
+    assert_equal [ "repeated_message" ], Lead.last.suspicion_hits
+    assert_not Lead.last.archived?
   end
 
   test "lower-confidence suspect with a single moderate signal stays in New and is flagged only with conversion false" do
@@ -877,18 +989,24 @@ class ApiV1LeadsIntakeTest < ActionDispatch::IntegrationTest
     assert_equal false, response.parsed_body["conversion"]
   end
 
-  test "spam flags never reject: disposable domain and link-stuffing together still 202 and stay flag-only in New with conversion false" do
+  test "spam signs never reject: disposable domain and link-stuffing together still 202, archived as spam and restorable" do
     body = intake_body(
       "contact" => { "name" => "Cheap Deals", "email" => "x@mailinator.com" },
-      "message" => "see http://a.example http://b.example http://c.example"
+      "message" => "Have a look at these three and tell me what you think: http://a.example http://b.example http://c.example"
     )
     post_intake body
     assert_response :accepted
     assert_equal false, response.parsed_body["conversion"]
     lead = Lead.last
+    assert_equal %w[many_links disposable_domain], lead.suspicion_hits
     assert_equal 50, lead.spam_score
     assert lead.suspected_spam?
-    assert_not lead.archived?
+    assert lead.archived?
+    assert lead.spam_marked_at.present?
+    assert_empty lead.lead_notifications
+
+    lead.mark_not_spam!
+    assert_not lead.reload.archived?
     assert_nil lead.spam_marked_at
   end
 
@@ -963,7 +1081,8 @@ class ApiV1LeadsIntakeTest < ActionDispatch::IntegrationTest
     # 2. Fast submission (< 3s) is saved to Archived as spam, gets no auto first reply, and records no ad conversion.
     fast_body = intake_body(
       "contact" => { "name" => "Automated Script", "email" => "bot-runner@gmail.com" },
-      "timing" => { "started_at" => "2026-09-14T18:06:40Z", "submitted_at" => "2026-09-14T18:06:41Z" },
+      "message" => "A second, different message about a trek.",
+      "timing" => form_timing(1),
       "acquisition" => ad_acquisition
     )
     assert_difference("Lead.count", 1) do
@@ -986,6 +1105,7 @@ class ApiV1LeadsIntakeTest < ActionDispatch::IntegrationTest
     # 3. Honeypot submission is saved to Archived as spam with no notifications or ad conversion, and is counted as a catch.
     honeypot_body = intake_body(
       "contact" => { "name" => "Trap Bot", "email" => "trapbot@gmail.com" },
+      "message" => "A third, different message about a tour.",
       "honeypot" => "https://bot.example",
       "acquisition" => ad_acquisition
     )

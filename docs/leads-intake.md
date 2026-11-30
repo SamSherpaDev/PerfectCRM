@@ -57,7 +57,8 @@ curl -X POST https://perfectcrm.sherpaholidays.com/api/v1/leads/intake \
 ```
 
 Behavior, in order: schema/size check (`400`); auth (`403`); rate limits
-(10 per IP per 10 minutes, 3 per email per hour - `429` with `Retry-After`);
+(10 per IP per 10 minutes, 3 per email per hour - `429` with `Retry-After`;
+the IP is the address the proxy saw, never a client-supplied forwarded header);
 required fields (`contact.name` 2–120 chars, `contact.email` shaped with a
 receivable domain, `consent.contact: true`, nonblank `submission_id` up to 64
 chars); replay / 24-hour duplicate merge (`200`); and suspicion scoring that
@@ -92,35 +93,69 @@ Different trips or different messages from the same email open a separate
 inquiry (`202` with its own reference and `conversion: true` unless tagged
 `suspected_spam`), as do repeat submissions after 24 hours.
 
-Bot and spam scoring (`Leads.suspicion_hits`, `25` points per hit):
-- Auto-archiving hits (`Leads::AUTO_ARCHIVE_HITS`): `honeypot` (the hidden
-  `honeypot` field is filled) and `too_fast` (`timing.submitted_at -
-  timing.started_at < 3` seconds). The inquiry is saved so nothing is ever
-  silently deleted, but routed straight to `Archived` (`archived_at` and
-  `spam_marked_at` set, `suspected_spam` tag, and an automated `spam_review`
-  timeline entry), returning `202` with `conversion: false`. It shows in the
-  `Archived` tab with its reason (`Hidden field filled` or `Submitted under
-  3s`), sends no notifications (no email copy, `lead.created` webhook, or
-  automatic first reply), and is excluded from Meta and Google ad conversion
-  uploads and feeds. Settings → Automations and the
-  Monday weekly ads report count leads whose `suspicion_hits` include
-  `honeypot`. Choosing `Not spam` restores the lead to `New`.
-- Flag-only hits: `many_links` (3+ links in `message`), `disposable_domain`
-  (known throwaway email domain), and `name_matches_email` (local-part matches
-  normalized name), alone or combined. The lead is tagged `suspected_spam`
-  (`Looks like spam`), returned with `conversion: false`, kept in the `New` tab
-  and on the Today call list (with a
-  `Check` marker) for review, alerted with a `Check, then call:` subject, and
-  withheld from automatic first replies and ad conversions until reviewed.
-- Missing or unparseable `timing` is not a hit; such inquiries are scored on the
-  remaining signals only.
+Bot and spam scoring (`Leads.suspicion_hits`, `25` points per sign; soft signs
+live in `Leads::SpamSignals`). Scoring never rejects a request:
+- Hard signs (`Leads::AUTO_ARCHIVE_HITS`) archive on their own: `honeypot` (the
+  hidden `honeypot` field is filled) and `too_fast` (`timing.submitted_at -
+  timing.started_at < 3` seconds).
+- Soft signs flag on their own and archive when two or more appear together
+  (`Leads::SOFT_HITS_TO_ARCHIVE`):
+  - `many_links`: 3+ links in `message`.
+  - `link_only`: a link to another site with under 20 letters or digits written
+    around it. Links to sherpaholidays.com never count.
+  - `advert_message`: sales wording (SEO, web design, "we offer", loans and the
+    like) that outweighs any talk of a trip, or one such phrase next to an
+    outside link with at most one trip word.
+  - `repeated_message`: the same message (40+ characters after normalizing)
+    already sent by two or more other emails in the last 30 days. Itinerary
+    designer and trip quiz sends are exempt because the page writes their text.
+  - `gibberish_name`: random letters, meaning a Latin-letter word with three or
+    more lower-to-upper switches or seven consonants in a row (y counts as a
+    vowel). Names in other scripts are never judged.
+  - `disposable_domain`: the email domain, or a parent of it, is on the vendored
+    public list in `config/disposable_email_domains.txt` (about 10,000 domains,
+    CC0, refresh by replacing the file from the source named in its header).
+  - `name_matches_email`: the email's local part matches the normalized name.
+- Flag-only signs (`Leads::FLAG_ONLY_HITS`) flag the inquiry for a look but
+  never count toward archiving, alone or with other signs:
+  - `gibberish_message`: at least half the message's words are random letters
+    by the `gibberish_name` rule.
+  - Browser sends only: `timing_missing` (no readable `timing.started_at` and
+    `timing.submitted_at`; the real form always sends both), `timing_mismatch`
+    (`timing.submitted_at` is more than 10 minutes from the moment the request
+    reached the server, as after a late retry of the same body or on a badly
+    set device clock), and `automated_client` (no browser `User-Agent`, or one naming a script or an
+    automated browser such as curl, python or HeadlessChrome).
+- Send time is measured against the server clock: the browser's send stamp has
+  to agree with the server's receipt time, so stale, replayed or absent stamps
+  behind the form's own fill time and the under-3-seconds rule are flagged for
+  a look. A script that invents a plausible start time just before sending still
+  passes this check; closing that needs a start stamp issued by the server,
+  which is a form change.
+- An archived inquiry is saved so nothing is ever silently deleted, but routed
+  straight to `Archived` (`archived_at` and `spam_marked_at` set,
+  `suspected_spam` tag, and an automated `spam_review` timeline entry),
+  returning `202` with `conversion: false`. It shows in the `Archived` tab with
+  its reasons (`Leads::SPAM_HIT_LABELS`), sends no notifications (no email copy,
+  `lead.created` webhook, or automatic first reply), and is excluded from Meta
+  and Google ad conversion uploads and feeds. Choosing `Not spam` restores the
+  lead to `New`. Settings → Automations counts leads whose `suspicion_hits`
+  include `honeypot`; the Monday weekly ads report counts the week's spam
+  caught by the rules next to its real inquiries (see [Weekly ads report](../README.md#weekly-ads-report)).
+- A flagged inquiry (one soft sign, or only flag-only signs) is tagged `suspected_spam` (`Looks like
+  spam`), returned with `conversion: false`, kept in the `New` tab and on the
+  Today call list (with a `Check` marker) for review, alerted with a `Check,
+  then call:` subject, and withheld from automatic first replies and ad
+  conversions until reviewed.
+- Team test sends from a script or an automated (headless) browser are flagged
+  or archived like any other; test from an ordinary browser.
 
 Instant call alert (`LeadIntakeMailer#inquiry_copy`): sent immediately to
 `info@sherpaholidays.com` (with `Reply-To` set to the visitor) for every new
 inquiry except confirmed spam, bot traps, duplicates, and safety-net copies.
 Subject starts with `Call now: <First name> - <Trip>`, or
-`Check, then call: <First name> - <Trip>` when the inquiry has a flag-only
-suspicion hit. Without a phone number it starts with `Reply now:` (or
+`Check, then call: <First name> - <Trip>` when the inquiry is flagged but
+not archived. Without a phone number it starts with `Reply now:` (or
 `Check, then reply:`) instead. The first lines carry a tap-to-call `tel:` link
 (or a `mailto:` reply link when there is no phone), the suspicion reason for
 flagged inquiries, `Reference: SH-XXXX`, and a direct link to the lead page.
@@ -274,7 +309,9 @@ curl -X POST https://perfectcrm.sherpaholidays.com/api/v1/leads/intake/details \
 
 Unknown id: `404`. Older than 24 hours: `410`. Converted lead: `422` with
 `error: "converted"`; archived lead: `422` with `error: "archived"`. Details
-have their own IP rate limit, with no email limit. Only provided fields
+have their own IP rate limit (10 per IP per 10 minutes) and a sender limit of
+10 per inquiry email per hour (per inquiry when it has no email), both `429`
+with `Retry-After`. Only provided fields
 change; each change appends a "Details added by the visitor" note. Repeating
 answers already stored makes no new note or notification. No email is sent;
 the lead page shows the answers.
@@ -916,9 +953,11 @@ verdicts and repeated statuses leave stage timing unchanged.
   webhook notifications without sending; enabling it later does not replay
   those completed notifications. Endpoint configuration follows
   [Outbound service origins](../README.md#outbound-service-origins).
-- **Spam.** Filled honeypots, fast submits, link-stuffed messages, throwaway
-  domains, and name-equals-email are scored, tagged `suspected_spam`, and
-  counted - never rejected. Honeypot and fast-submit catches go straight to
+- **Spam.** Filled honeypots, fast submits, and the softer signs (links,
+  adverts, repeated or random-letter text, throwaway domains,
+  name-equals-email, absent or stale form timing, scripted senders) are
+  scored, tagged `suspected_spam`, and counted - never rejected. Honeypot and
+  fast-submit catches, and any two softer signs together, go straight to
   Archived as spam without an email copy or webhook.
 
 Notification intent is saved in `lead_notifications` in the same transaction

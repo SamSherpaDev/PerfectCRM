@@ -15,6 +15,8 @@ module Api
       RATE_IP_WINDOW = 10 * 60
       RATE_EMAIL_LIMIT = 3
       RATE_EMAIL_WINDOW = 60 * 60
+      RATE_DETAILS_SENDER_LIMIT = 10
+      RATE_DETAILS_SENDER_WINDOW = 60 * 60
 
       before_action :apply_cors_headers
 
@@ -117,6 +119,18 @@ module Api
           return render_rate_limited(email_retry) if email_retry
         end
         true
+      end
+
+      # Details carry no email of their own, so the limit follows the inquiry
+      # they belong to: 10 per sender email per hour (per inquiry when it has
+      # no email), whichever address the posts come from.
+      def check_details_sender_limit!(lead)
+        sender = lead.email.to_s.strip.downcase.presence || "lead:#{lead.id}"
+        retry_after = ::Leads.rate_limit_exceeded?(
+          "intake-rate:details:email:#{sender}",
+          limit: RATE_DETAILS_SENDER_LIMIT, window: RATE_DETAILS_SENDER_WINDOW
+        )
+        retry_after ? render_rate_limited(retry_after) : true
       end
 
       def render_rate_limited(retry_after)

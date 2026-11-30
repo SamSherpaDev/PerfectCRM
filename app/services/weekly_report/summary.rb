@@ -210,6 +210,13 @@ module WeeklyReport
       ::Leads.honeypot_catches_count(range)
     end
 
+    # The week's inquiries the rules archived as spam on arrival and that are
+    # still marked as spam, with the same test exclusions as real inquiries.
+    def rules_caught_spam_count
+      @rules_caught_spam_count ||= non_test_leads.where.not(spam_marked_at: nil).where(id: ::Leads.auto_archived_lead_ids)
+        .where("COALESCE(received_at, leads.created_at) BETWEEN ? AND ?", range.first, range.last).count
+    end
+
     # AI fit against the captain's own call over the last four weeks:
     # strong or possible should be worked; weak should be lost as not a fit.
     # Only the captain's moves count, never an automation's.
@@ -348,9 +355,13 @@ module WeeklyReport
 
     # Inquiries exclude explicit tests, archives, and suspected spam.
     def counted_leads
+      non_test_leads.active.where.not(id: spam_lead_ids)
+    end
+
+    def non_test_leads
       tests = Client.where(is_test: true).select(:id)
       test_inquiries = Lead.where(converted_client_id: tests).or(Lead.where(existing_client_id: tests)).select(:id)
-      Lead.active.where(is_test: false).where.not(id: test_inquiries).where.not(id: spam_lead_ids)
+      Lead.where(is_test: false).where.not(id: test_inquiries)
     end
 
     def spam_lead_ids

@@ -40,7 +40,7 @@ class ApiV1LeadsItineraryIntakeTest < ActionDispatch::IntegrationTest
       "message" => "Itinerary: Kathmandu, Pokhara and Sarangkot, back to Kathmandu.",
       "consent" => { "contact" => true, "contact_at" => "2026-11-02T18:06:40Z", "text_version" => "2026-11-designer-v1" },
       "page" => { "url" => "https://www.sherpaholidays.com/pages/design-your-trip" },
-      "timing" => { "started_at" => "2026-11-02T18:02:58Z", "submitted_at" => "2026-11-02T18:06:41Z" },
+      "timing" => form_timing,
       "honeypot" => "",
       "client" => { "version" => "itinerary-designer@1.0.0" },
       "itinerary" => ITINERARY.deep_dup
@@ -50,13 +50,13 @@ class ApiV1LeadsItineraryIntakeTest < ActionDispatch::IntegrationTest
   def post_intake(body, mail_domain: :valid)
     Leads::MailDomain.stub(:status, mail_domain) do
       post "/api/v1/leads/intake", params: JSON.generate(body),
-        headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key }
+        headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key, "User-Agent" => BROWSER_AGENT }
     end
   end
 
   def post_details(body)
     post "/api/v1/leads/intake/details", params: JSON.generate(body.merge("schema" => "sherpa.inquiry.details.v1")),
-      headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key }
+      headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key, "User-Agent" => BROWSER_AGENT }
   end
 
   test "an itinerary designer inquiry stores its trip on the lead" do

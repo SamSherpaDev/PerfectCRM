@@ -90,6 +90,15 @@ module WeeklyReportHelper
     summary.placements.map { |name, count| "#{name.tr('_', ' ')} #{count}" }.join(", ")
   end
 
+  # Spam the rules caught next to real inquiries; nil in a week they caught none.
+  def report_spam_watch_line(summary)
+    caught = summary.rules_caught_spam_count
+    return nil unless caught.positive?
+
+    "Spam check: #{caught} caught as spam by the rules, #{pluralize(summary.total.inquiries, 'real inquiry')}. " \
+      "A real inquiry caught by mistake can be put back from Leads, Archived."
+  end
+
   def report_agreement_line(summary)
     agreement = summary.ai_agreement
     return "AI fit vs your call: nothing to compare yet (last 4 weeks)." if agreement[:total].zero?

@@ -52,7 +52,7 @@ class ApiV1LeadsTripQuizIntakeTest < ActionDispatch::IntegrationTest
       "message" => "Find your perfect trip: email match requested\nMatch: 15-Day Nepal Cultural and Wildlife Tour (nepal-cultural-wildlife-tour)",
       "consent" => { "contact" => true, "contact_at" => "2026-11-02T18:06:40Z", "text_version" => "2026-09-consent-v2" },
       "page" => { "url" => "https://www.sherpaholidays.com/pages/find-your-perfect-trip" },
-      "timing" => { "started_at" => "2026-11-02T18:02:58Z", "submitted_at" => "2026-11-02T18:06:41Z" },
+      "timing" => form_timing,
       "honeypot" => "",
       "client" => { "version" => "trip-quiz-1" },
       "quiz" => QUIZ.deep_dup
@@ -62,13 +62,13 @@ class ApiV1LeadsTripQuizIntakeTest < ActionDispatch::IntegrationTest
   def post_intake(body, email_status: :valid)
     Leads::MailDomain.stub(:status, email_status) do
       post "/api/v1/leads/intake", params: JSON.generate(body),
-        headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key }
+        headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key, "User-Agent" => BROWSER_AGENT }
     end
   end
 
   def post_details(body)
     post "/api/v1/leads/intake/details", params: JSON.generate(body.merge("schema" => "sherpa.inquiry.details.v1")),
-      headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key }
+      headers: { "CONTENT_TYPE" => "application/json", "Origin" => ORIGIN, "X-Sherpa-Site-Key" => @site_key, "User-Agent" => BROWSER_AGENT }
   end
 
   test "a trip quiz inquiry stores its answers and matched trip on the lead" do
@@ -255,6 +255,20 @@ class ApiV1LeadsTripQuizIntakeTest < ActionDispatch::IntegrationTest
     travel 2.minutes
     assert_difference("Message.outbound.count", 1) { LeadNotificationJob.perform_now(notification.id) }
     assert_equal "Your trip match", lead.trip_quiz_email.message.subject
+  end
+
+  test "a late retry of the same quiz body is flagged, never archived, and still unlocks the reveal" do
+    started = 20.minutes.ago
+    body = intake_body("contact" => { "name" => "annalee", "email" => "annalee@gmail.com" },
+      "timing" => { "started_at" => started.utc.iso8601, "submitted_at" => (started + 45).utc.iso8601 })
+    post_intake body
+    assert_response :accepted
+    assert_equal true, response.parsed_body["accepted"]
+    lead = Lead.last
+    assert_equal %w[name_matches_email timing_mismatch], lead.suspicion_hits
+    assert lead.suspected_spam?
+    assert_not lead.archived?
+    assert_nil lead.spam_marked_at
   end
 
   test "contact-only quiz leads persist and appear on the real leads list without invented names or consent" do

@@ -48,6 +48,31 @@ class WeeklyReportSummaryTest < ActiveSupport::TestCase
     assert_equal 2, Leads.honeypot_catches_count
   end
 
+  test "rules caught spam counts the week's inquiries the rules archived, leaving tests out like real inquiries" do
+    inquiry("Real one")
+    inquiry("Real two")
+    summary = WeeklyReport::Summary.new(week_start: WEEK)
+    assert_equal 0, summary.rules_caught_spam_count
+
+    rule_caught = lambda do |name, **attrs|
+      inquiry(name, archived_at: Time.current, spam_marked_at: Time.current, tag_list: Lead::SUSPECTED_SPAM_TAG, **attrs).tap do |lead|
+        lead.activity_events.create!(kind: "spam_review", summary: "Automatically archived as spam", occurred_at: lead.received_at,
+          metadata: { "verdict" => "spam", "actor" => "automation" })
+      end
+    end
+    rule_caught.call("Rule caught")
+    rule_caught.call("Team test", is_test: true)
+    rule_caught.call("Test client send", existing_client: Client.create!(name: "Test Client", is_test: true))
+    rule_caught.call("Earlier week", at: Time.zone.local(2026, 9, 10, 10))
+    travel_to(Time.zone.local(2026, 9, 17, 9)) { rule_caught.call("Wrongly caught").mark_not_spam! }
+    inquiry("Hand marked").mark_as_spam!
+    inquiry("Flagged", tag_list: Lead::SUSPECTED_SPAM_TAG)
+
+    summary = WeeklyReport::Summary.new(week_start: WEEK)
+    assert_equal 1, summary.rules_caught_spam_count
+    assert_equal 3, summary.total.inquiries
+  end
+
   test "owner fit counts the week's eligible inquiries separately from qualification by source and campaign" do
     inquiry("Owner strong", campaign: "EBC", owner_fit_at_inquiry: "strong")
     inquiry("Owner possible", source: "meta_ads", owner_fit_at_inquiry: "possible", fit_band: "weak")

@@ -30,21 +30,36 @@ module Leads
     "multi_country" => "Nepal combined with Bhutan, Tibet or India",
     "not_sure" => "Not sure yet, help me choose"
   }.freeze
+  # Always treated as disposable, on top of the vendored public list in
+  # config/disposable_email_domains.txt (Leads::SpamSignals).
   DISPOSABLE_DOMAINS = %w[
     mailinator.com guerrillamail.com 10minutemail.com tempmail.com
     yopmail.com trashmail.com getnada.com mohmal.com
   ].freeze
   URL_PATTERN = %r{(?:https?://)?www\.|https?://}i.freeze
   FAST_SUBMIT_SECONDS = 3
+  # Hard signs archive on their own; flag-only signs never count toward
+  # archiving; any other sign is soft and archives only when
+  # SOFT_HITS_TO_ARCHIVE of them appear together.
   AUTO_ARCHIVE_HITS = %i[honeypot too_fast].freeze
+  FLAG_ONLY_HITS = %i[timing_missing timing_mismatch automated_client gibberish_message].freeze
+  SOFT_HITS_TO_ARCHIVE = 2
   DUPLICATE_WINDOW = 24.hours
 
   SPAM_HIT_LABELS = {
     "honeypot" => "Hidden field filled",
     "too_fast" => "Submitted under 3s",
     "many_links" => "Too many links",
+    "link_only" => "Only a link",
+    "advert_message" => "Reads like an advert",
+    "repeated_message" => "Same message from several senders",
+    "gibberish_name" => "Random-letter name",
+    "gibberish_message" => "Random-letter message",
     "disposable_domain" => "Disposable email domain",
-    "name_matches_email" => "Name matches email"
+    "name_matches_email" => "Name matches email",
+    "timing_missing" => "No form timing sent",
+    "timing_mismatch" => "Form clock does not match arrival",
+    "automated_client" => "Sent by a script or automated browser"
   }.freeze
 
   module_function
@@ -93,8 +108,10 @@ module Leads
 
   # Never a rejection: returns [ score 0..100, symbols of hit reasons ].
   # A filled hidden field (:honeypot) or a submit under 3s (:too_fast)
-  # routes the lead straight to Archived as spam; other hits only flag it.
-  def suspicion_hits(name:, email:, message:, seconds_to_submit:, honeypot: nil)
+  # routes the lead straight to Archived as spam, and so do any two soft
+  # signs together; one soft sign alone, or any flag-only sign, only flags it. `delivery` carries
+  # the signs read from the request itself (Leads::SpamSignals.delivery_hits).
+  def suspicion_hits(name:, email:, message:, seconds_to_submit:, honeypot: nil, delivery: [])
     hits = []
     hits << :honeypot if honeypot.to_s.present?
     hits << :too_fast if seconds_to_submit && seconds_to_submit < FAST_SUBMIT_SECONDS
@@ -102,12 +119,22 @@ module Leads
     local = email.to_s.split("@").first.to_s.downcase
     hits << :name_matches_email if local.present? &&
       name.to_s.strip.downcase.delete(" ") == local.delete("._-")
-    hits << :disposable_domain if DISPOSABLE_DOMAINS.include?(email.to_s.split("@").last.to_s.downcase)
+    hits.concat(SpamSignals.content_hits(name: name, email: email, message: message))
+    hits.concat(Array(delivery).map(&:to_sym))
+    hits.uniq!
     [ [ hits.size * 25, 100 ].min, hits ]
   end
 
   def auto_archive?(hits)
-    Array(hits).any? { |hit| AUTO_ARCHIVE_HITS.include?(hit.to_sym) }
+    hits = Array(hits).map { |hit| hit.to_s.to_sym }.uniq
+    hits.intersect?(AUTO_ARCHIVE_HITS) || (hits - AUTO_ARCHIVE_HITS - FLAG_ONLY_HITS).size >= SOFT_HITS_TO_ARCHIVE
+  end
+
+  # Ids of inquiries the rules archived on arrival, with no person involved.
+  def auto_archived_lead_ids
+    ::ActivityEvent.where(subject_type: "Lead", kind: "spam_review")
+      .where("json_valid(activity_events.metadata) AND json_extract(activity_events.metadata, '$.actor') = 'automation'")
+      .select(:subject_id)
   end
 
   def spam_reason(hits)
