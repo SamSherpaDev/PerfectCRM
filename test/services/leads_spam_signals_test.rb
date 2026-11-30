@@ -100,13 +100,15 @@ class LeadsSpamSignalsTest < ActiveSupport::TestCase
   test "automated_client: no browser name, or a script or automated browser" do
     [ nil, "", "curl/8.7.1", "python-requests/2.32.0", "Ruby", "node",
       "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/141.0.0.0 Safari/537.36",
-      "Mozilla/5.0 (compatible; SomeBot/1.0; +https://bot.example)" ].each do |agent|
+      "Mozilla/5.0 (compatible; SomeBot/1.0; +https://bot.example)",
+      "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" ].each do |agent|
       assert Signals.automated_client?(agent), agent.inspect
     end
     [ IntakeFormSend::BROWSER_AGENT,
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36",
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/22F76 [FBAN/FBIOS;FBAV/520.0.0;FBDV/iPhone15,3]",
-      "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36 Instagram 390.0.0" ].each do |agent|
+      "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36 Instagram 390.0.0",
+      "Mozilla/5.0 (Linux; Android 10; CUBOT X30) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36" ].each do |agent|
       assert_not Signals.automated_client?(agent), agent
     end
   end

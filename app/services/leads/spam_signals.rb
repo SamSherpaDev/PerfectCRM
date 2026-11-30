@@ -34,7 +34,7 @@ module Leads
     CLOCK_TOLERANCE = 10.minutes
     AUTOMATION_AGENTS = /headless|phantomjs|selenium|puppeteer|playwright|curl|wget|python|scrapy|
       httpclient|okhttp|go-http|java\/|libwww|node-fetch|axios|undici|postman|insomnia|httpie|guzzle|aiohttp|
-      bot\b|spider|crawl/ix
+      bot[\/;]|spider|crawl/ix
 
     module_function
 
