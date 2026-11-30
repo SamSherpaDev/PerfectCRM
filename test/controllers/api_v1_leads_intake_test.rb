@@ -893,35 +893,45 @@ class ApiV1LeadsIntakeTest < ActionDispatch::IntegrationTest
     assert_empty Lead.last.suspicion_hits
   end
 
-  test "a scripted post with no form timing is archived as spam on two signs and stays restorable" do
+  test "flag-only signs never archive: a scripted post with no timing, a stripped User-Agent, a random-letter message" do
+    [
+      [ intake_body.except("timing"), { "User-Agent" => "python-requests/2.32.0" }, %w[timing_missing automated_client] ],
+      [ intake_body("contact" => { "name" => "annalee", "email" => "annalee@gmail.com" }), { "User-Agent" => "" },
+        %w[name_matches_email automated_client] ],
+      [ intake_body("contact" => { "name" => "kQzVbWpLmTrXnDfGh", "email" => "someone@example.com" }, "message" => "hGtRwQpLmNbVcXz"), {},
+        %w[gibberish_name gibberish_message] ]
+    ].each do |body, headers, signs|
+      post_intake body, headers: headers
+      assert_response :accepted
+      assert_equal false, response.parsed_body["conversion"]
+      lead = Lead.last
+      assert_equal signs, lead.suspicion_hits
+      assert lead.suspected_spam?
+      assert_not lead.archived?, signs.inspect
+      assert_nil lead.spam_marked_at
+      assert lead.lead_notifications.exists?(event: "email_copy")
+    end
+  end
+
+  test "two soft signs together are archived as spam and stay restorable" do
     assert_no_enqueued_jobs only: AdConversions::LeadJob do
-      post_intake intake_body.except("timing"), headers: { "User-Agent" => "python-requests/2.32.0" }
+      post_intake intake_body("contact" => { "name" => "kQzVbWpLmTrXnDfGh", "email" => "kqzvbwplmtrxndfgh@example.com" })
     end
     assert_response :accepted
     assert_equal false, response.parsed_body["conversion"]
     lead = Lead.last
-    assert_equal %w[timing_missing automated_client], lead.suspicion_hits
+    assert_equal %w[name_matches_email gibberish_name], lead.suspicion_hits
     assert_equal 50, lead.spam_score
     assert lead.archived?
     assert lead.spam_marked_at.present?
     assert_empty lead.lead_notifications
     review = lead.activity_events.find_by(kind: "spam_review")
     assert_equal "automation", review.metadata["actor"]
-    assert_includes review.summary, "No form timing sent, Sent by a script or automated browser"
+    assert_includes review.summary, "Name matches email, Random-letter name"
 
     lead.mark_not_spam!
     assert_not lead.reload.archived?
     assert_not lead.suspected_spam?
-  end
-
-  test "random-letter name and message together are archived even with honest-looking timing" do
-    post_intake intake_body("contact" => { "name" => "kQzVbWpLmTrXnDfGh", "email" => "someone@example.com" }, "message" => "hGtRwQpLmNbVcXz")
-    assert_response :accepted
-    assert_equal false, response.parsed_body["conversion"]
-    lead = Lead.last
-    assert_equal %w[gibberish_name gibberish_message], lead.suspicion_hits
-    assert lead.archived?
-    assert_empty lead.lead_notifications
   end
 
   test "one new soft sign alone only flags: a bare link, an advert, a random-letter name" do

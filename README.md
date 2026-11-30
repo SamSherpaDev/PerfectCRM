@@ -927,9 +927,10 @@ Not spam clears your verdict and the tag and restores its previous stage.
 Automatically flagged inquiries show Looks like spam with Mark as spam and
 Not spam choices. Website inquiries that fill the hidden trap field, submit
 within 3 seconds, or show two or more softer spam signs together (a bare link,
-an advert, random letters, a throwaway email domain, a scripted send and the
-like) arrive already marked as spam in Archived, with their reasons shown;
-one softer sign alone only flags the inquiry
+an advert, a random-letter name, a throwaway email domain and the like)
+arrive already marked as spam in Archived, with their reasons shown; one
+softer sign alone only flags the inquiry, and so do a random-letter message,
+missing form timing, or a scripted send
 ([intake contract](docs/leads-intake.md#browser-mode-the-storefront-form)).
 These actions preserve the automatic spam score, fit,
 messages, and history; the timeline records who reviewed it. Confirmed spam
@@ -1630,10 +1631,10 @@ week's numbers that decide the ads: inquiries, qualified leads, quotes, and
 bookings by channel and campaign, with spend, cost per inquiry, and cost per
 qualified inquiry. Month and year to date, the travelers goal pace, reply
 metrics defined below, trips, landing placement,
-inquiries with trip, month, and party size filled, a spam check line (real
-inquiries next to the spam archived by the rules, marked by hand, flagged for
-a look, and put back as not spam that week, shown only in a week with any),
-and how often the AI fit matched the captain's own calls follow.
+inquiries with trip, month, and party size filled, suspected spam held
+back, hidden trap field catches, a spam check line (spam archived by the
+rules next to real inquiries that week, shown only in a week the rules
+caught any), and how often the AI fit matched the captain's own calls follow.
 Weeks run Monday to Sunday, Pacific time.
 
 Definitions, in `WeeklyReport::Summary`:

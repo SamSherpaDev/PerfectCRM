@@ -38,9 +38,11 @@ module Leads
   ].freeze
   URL_PATTERN = %r{(?:https?://)?www\.|https?://}i.freeze
   FAST_SUBMIT_SECONDS = 3
-  # Hard signs archive on their own; any other sign is soft and archives
-  # only when SOFT_HITS_TO_ARCHIVE of them appear together.
+  # Hard signs archive on their own; flag-only signs never count toward
+  # archiving; any other sign is soft and archives only when
+  # SOFT_HITS_TO_ARCHIVE of them appear together.
   AUTO_ARCHIVE_HITS = %i[honeypot too_fast].freeze
+  FLAG_ONLY_HITS = %i[timing_missing automated_client gibberish_message].freeze
   SOFT_HITS_TO_ARCHIVE = 2
   DUPLICATE_WINDOW = 24.hours
 
@@ -106,8 +108,8 @@ module Leads
 
   # Never a rejection: returns [ score 0..100, symbols of hit reasons ].
   # A filled hidden field (:honeypot) or a submit under 3s (:too_fast)
-  # routes the lead straight to Archived as spam, and so do any two other
-  # signs together; one other sign alone only flags it. `delivery` carries
+  # routes the lead straight to Archived as spam, and so do any two soft
+  # signs together; one soft sign alone, or any flag-only sign, only flags it. `delivery` carries
   # the signs read from the request itself (Leads::SpamSignals.delivery_hits).
   def suspicion_hits(name:, email:, message:, seconds_to_submit:, honeypot: nil, delivery: [])
     hits = []
@@ -125,7 +127,7 @@ module Leads
 
   def auto_archive?(hits)
     hits = Array(hits).map { |hit| hit.to_s.to_sym }.uniq
-    hits.intersect?(AUTO_ARCHIVE_HITS) || (hits - AUTO_ARCHIVE_HITS).size >= SOFT_HITS_TO_ARCHIVE
+    hits.intersect?(AUTO_ARCHIVE_HITS) || (hits - AUTO_ARCHIVE_HITS - FLAG_ONLY_HITS).size >= SOFT_HITS_TO_ARCHIVE
   end
 
   # Ids of inquiries the rules archived on arrival, with no person involved.

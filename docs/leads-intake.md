@@ -109,18 +109,22 @@ live in `Leads::SpamSignals`). Scoring never rejects a request:
   - `repeated_message`: the same message (40+ characters after normalizing)
     already sent by two or more other emails in the last 30 days. Itinerary
     designer and trip quiz sends are exempt because the page writes their text.
-  - `gibberish_name`, `gibberish_message`: random letters, meaning a Latin-letter
-    word with three or more lower-to-upper switches or seven consonants in a row
-    (y counts as a vowel); for the message, at least half its words. Names in
-    other scripts are never judged.
+  - `gibberish_name`: random letters, meaning a Latin-letter word with three or
+    more lower-to-upper switches or seven consonants in a row (y counts as a
+    vowel). Names in other scripts are never judged.
   - `disposable_domain`: the email domain, or a parent of it, is on the vendored
     public list in `config/disposable_email_domains.txt` (about 10,000 domains,
     CC0, refresh by replacing the file from the source named in its header).
   - `name_matches_email`: the email's local part matches the normalized name.
-  - Browser sends only (a signed relay is never judged on these):
-    `timing_missing` (no readable `timing.started_at` and `timing.submitted_at`;
-    the real form always sends both), `timing_mismatch` (`timing.submitted_at`
-    is more than 10 minutes from the moment the request reached the server), and
+  - `timing_mismatch` (browser sends only; a signed relay is never judged on
+    it): `timing.submitted_at` is more than 10 minutes from the moment the
+    request reached the server.
+- Flag-only signs (`Leads::FLAG_ONLY_HITS`) flag the inquiry for a look but
+  never count toward archiving, alone or with other signs:
+  - `gibberish_message`: at least half the message's words are random letters
+    by the `gibberish_name` rule.
+  - Browser sends only: `timing_missing` (no readable `timing.started_at` and
+    `timing.submitted_at`; the real form always sends both) and
     `automated_client` (no browser `User-Agent`, or one naming a script or an
     automated browser such as curl, python or HeadlessChrome).
 - Send time is measured against the server clock: the browser's send stamp has
@@ -137,9 +141,9 @@ live in `Leads::SpamSignals`). Scoring never rejects a request:
   `lead.created` webhook, or automatic first reply), and is excluded from Meta
   and Google ad conversion uploads and feeds. Choosing `Not spam` restores the
   lead to `New`. Settings → Automations counts leads whose `suspicion_hits`
-  include `honeypot`; the Monday weekly ads report shows the week's spam next
-  to its real inquiries (see [Weekly ads report](../README.md#weekly-ads-report)).
-- A flagged inquiry (one soft sign) is tagged `suspected_spam` (`Looks like
+  include `honeypot`; the Monday weekly ads report counts the week's spam
+  caught by the rules next to its real inquiries (see [Weekly ads report](../README.md#weekly-ads-report)).
+- A flagged inquiry (one soft sign, or only flag-only signs) is tagged `suspected_spam` (`Looks like
   spam`), returned with `conversion: false`, kept in the `New` tab and on the
   Today call list (with a `Check` marker) for review, alerted with a `Check,
   then call:` subject, and withheld from automatic first replies and ad
@@ -151,8 +155,8 @@ Instant call alert (`LeadIntakeMailer#inquiry_copy`): sent immediately to
 `info@sherpaholidays.com` (with `Reply-To` set to the visitor) for every new
 inquiry except confirmed spam, bot traps, duplicates, and safety-net copies.
 Subject starts with `Call now: <First name> - <Trip>`, or
-`Check, then call: <First name> - <Trip>` when the inquiry has a flag-only
-suspicion hit. Without a phone number it starts with `Reply now:` (or
+`Check, then call: <First name> - <Trip>` when the inquiry is flagged but
+not archived. Without a phone number it starts with `Reply now:` (or
 `Check, then reply:`) instead. The first lines carry a tap-to-call `tel:` link
 (or a `mailto:` reply link when there is no phone), the suspicion reason for
 flagged inquiries, `Reference: SH-XXXX`, and a direct link to the lead page.

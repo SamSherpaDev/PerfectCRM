@@ -84,6 +84,8 @@
       Came in from: <%= report_placements(summary) %><br>
       Trip, month and party size filled: <%= summary.details_filled %> of <%= summary.total.inquiries %><br>
     <% end %>
+    <% if summary.suspected_spam_count.positive? %>Held back as suspected spam: <%= summary.suspected_spam_count %><br><% end %>
+    <% if summary.honeypot_caught_count.positive? %>Caught by the hidden trap field: <%= summary.honeypot_caught_count %><br><% end %>
     <% if (spam_watch = report_spam_watch_line(summary)) %><%= spam_watch %> <%= link_to "Open Archived", leads_url(tab: "archived"), style: "color:#5c574f;" %>.<br><% end %>
     <%= report_agreement_line(summary) %>
   </p>

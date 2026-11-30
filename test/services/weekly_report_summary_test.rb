@@ -48,29 +48,29 @@ class WeeklyReportSummaryTest < ActiveSupport::TestCase
     assert_equal 2, Leads.honeypot_catches_count
   end
 
-  test "spam watch sets the week's caught, marked, flagged and restored spam next to real inquiries" do
+  test "rules caught spam counts the week's inquiries the rules archived, leaving tests out like real inquiries" do
     inquiry("Real one")
     inquiry("Real two")
-    watch = WeeklyReport::Summary.new(week_start: WEEK).spam_watch
-    assert_equal [ 2, 0, 0, 0, 0 ], watch.to_a
-    assert_not watch.any?
+    summary = WeeklyReport::Summary.new(week_start: WEEK)
+    assert_equal 0, summary.rules_caught_spam_count
 
-    caught = inquiry("Rule caught", archived_at: Time.current, spam_marked_at: Time.current, tag_list: Lead::SUSPECTED_SPAM_TAG)
-    caught.activity_events.create!(kind: "spam_review", summary: "Automatically archived as spam", occurred_at: caught.received_at,
-      metadata: { "verdict" => "spam", "actor" => "automation" })
+    rule_caught = lambda do |name, **attrs|
+      inquiry(name, archived_at: Time.current, spam_marked_at: Time.current, tag_list: Lead::SUSPECTED_SPAM_TAG, **attrs).tap do |lead|
+        lead.activity_events.create!(kind: "spam_review", summary: "Automatically archived as spam", occurred_at: lead.received_at,
+          metadata: { "verdict" => "spam", "actor" => "automation" })
+      end
+    end
+    rule_caught.call("Rule caught")
+    rule_caught.call("Team test", is_test: true)
+    rule_caught.call("Test client send", existing_client: Client.create!(name: "Test Client", is_test: true))
+    rule_caught.call("Earlier week", at: Time.zone.local(2026, 9, 10, 10))
+    travel_to(Time.zone.local(2026, 9, 17, 9)) { rule_caught.call("Wrongly caught").mark_not_spam! }
     inquiry("Hand marked").mark_as_spam!
     inquiry("Flagged", tag_list: Lead::SUSPECTED_SPAM_TAG)
-    inquiry("Test spam", is_test: true).mark_as_spam!
-    inquiry("Earlier week spam", at: Time.zone.local(2026, 9, 10, 10)).mark_as_spam!
-    restored = inquiry("Wrongly caught", archived_at: Time.current, spam_marked_at: Time.current, tag_list: Lead::SUSPECTED_SPAM_TAG)
-    travel_to(Time.zone.local(2026, 9, 17, 9)) { restored.mark_not_spam! }
-    later = inquiry("Restored after the week")
-    later.mark_as_spam!
-    travel_to(Time.zone.local(2026, 9, 23, 9)) { later.mark_not_spam! }
 
-    watch = WeeklyReport::Summary.new(week_start: WEEK).spam_watch
-    assert_equal({ real: 4, caught: 1, marked: 1, flagged: 1, restored: 1 }, watch.to_h)
-    assert watch.any?
+    summary = WeeklyReport::Summary.new(week_start: WEEK)
+    assert_equal 1, summary.rules_caught_spam_count
+    assert_equal 3, summary.total.inquiries
   end
 
   test "owner fit counts the week's eligible inquiries separately from qualification by source and campaign" do

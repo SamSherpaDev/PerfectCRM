@@ -27,6 +27,8 @@ Trips this week:
 <% end %><% end %><% if @summary.total.inquiries.positive? %>
 Came in from: <%= report_placements(@summary) %>
 Trip, month and party size filled: <%= @summary.details_filled %> of <%= @summary.total.inquiries %>
+<% end %><% if @summary.suspected_spam_count.positive? %>Held back as suspected spam: <%= @summary.suspected_spam_count %>
+<% end %><% if @summary.honeypot_caught_count.positive? %>Caught by the hidden trap field: <%= @summary.honeypot_caught_count %>
 <% end %><% if (spam_watch = report_spam_watch_line(@summary)) %><%= spam_watch %>
 <% end %><%= report_agreement_line(@summary) %>
 

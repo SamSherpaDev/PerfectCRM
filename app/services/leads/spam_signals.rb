@@ -3,7 +3,8 @@
 module Leads
   # Soft spam signs for website inquiries (see docs/leads-intake.md,
   # "Spam signs"). One sign only flags the inquiry for a look; two or more
-  # together archive it as spam (Leads.auto_archive?). Nothing here rejects
+  # soft signs together archive it as spam (Leads.auto_archive?), while
+  # Leads::FLAG_ONLY_HITS only ever flag. Nothing here rejects
   # a request, and every archived inquiry stays restorable.
   module SpamSignals
     DISPOSABLE_LIST = Rails.root.join("config/disposable_email_domains.txt")

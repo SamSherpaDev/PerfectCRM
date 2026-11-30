@@ -9,7 +9,7 @@ class LeadsTest < ActiveSupport::TestCase
     assert_nil Leads.verify_relay_signature("{}", "#{signature},invalid", secret: secret)
   end
 
-  test "suspicion_hits auto-archives honeypot, fast submits, and any two other signs; one other sign only flags" do
+  test "suspicion_hits auto-archives honeypot, fast submits, and any two soft signs; one soft sign or flag-only signs only flag" do
     score, hits = Leads.suspicion_hits(name: "Anna Lindqvist", email: "anna@example.com", message: "Spring trek", seconds_to_submit: 12.4)
     assert_equal [ 0, [] ], [ score, hits ]
     assert_not Leads.auto_archive?(hits)
@@ -29,9 +29,11 @@ class LeadsTest < ActiveSupport::TestCase
     score, hits = Leads.suspicion_hits(name: "Anna Lindqvist", email: "anna@example.com", message: "Spring trek", seconds_to_submit: 12.4,
       delivery: [ :timing_missing, "automated_client", :timing_missing ])
     assert_equal [ 50, [ :timing_missing, :automated_client ] ], [ score, hits ]
-    assert Leads.auto_archive?(hits.map(&:to_s))
+    assert_not Leads.auto_archive?(hits.map(&:to_s)), "flag-only signs never archive"
     assert_equal "No form timing sent, Sent by a script or automated browser", Leads.spam_reason(hits)
-    assert_not Leads.auto_archive?(%w[timing_missing timing_missing]), "one sign counted twice is still one sign"
+    assert_not Leads.auto_archive?(%w[timing_missing automated_client gibberish_message name_matches_email])
+    assert Leads.auto_archive?(%w[automated_client name_matches_email timing_mismatch])
+    assert_not Leads.auto_archive?(%w[name_matches_email name_matches_email]), "one sign counted twice is still one sign"
     assert_not Leads.auto_archive?(nil)
 
     score, hits = Leads.suspicion_hits(name: "Anna Lindqvist", email: "anna@example.com", message: "Spring trek", seconds_to_submit: 1.5)

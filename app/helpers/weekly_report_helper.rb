@@ -90,13 +90,12 @@ module WeeklyReportHelper
     summary.placements.map { |name, count| "#{name.tr('_', ' ')} #{count}" }.join(", ")
   end
 
-  # Caught spam next to real inquiries; nil in a week with no spam at all.
+  # Spam the rules caught next to real inquiries; nil in a week they caught none.
   def report_spam_watch_line(summary)
-    watch = summary.spam_watch
-    return nil unless watch.any?
+    caught = summary.rules_caught_spam_count
+    return nil unless caught.positive?
 
-    "Spam check: #{pluralize(watch.real, 'real inquiry')}; #{watch.caught} archived as spam by the rules, " \
-      "#{watch.marked} marked as spam by hand, #{watch.flagged} flagged for a look, #{watch.restored} put back as not spam. " \
+    "Spam check: #{caught} caught as spam by the rules, #{pluralize(summary.total.inquiries, 'real inquiry')}. " \
       "A real inquiry caught by mistake can be put back from Leads, Archived."
   end
 
