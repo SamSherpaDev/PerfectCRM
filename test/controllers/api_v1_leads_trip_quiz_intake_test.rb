@@ -257,6 +257,20 @@ class ApiV1LeadsTripQuizIntakeTest < ActionDispatch::IntegrationTest
     assert_equal "Your trip match", lead.trip_quiz_email.message.subject
   end
 
+  test "a late retry of the same quiz body is flagged, never archived, and still unlocks the reveal" do
+    started = 20.minutes.ago
+    body = intake_body("contact" => { "name" => "annalee", "email" => "annalee@gmail.com" },
+      "timing" => { "started_at" => started.utc.iso8601, "submitted_at" => (started + 45).utc.iso8601 })
+    post_intake body
+    assert_response :accepted
+    assert_equal true, response.parsed_body["accepted"]
+    lead = Lead.last
+    assert_equal %w[name_matches_email timing_mismatch], lead.suspicion_hits
+    assert lead.suspected_spam?
+    assert_not lead.archived?
+    assert_nil lead.spam_marked_at
+  end
+
   test "contact-only quiz leads persist and appear on the real leads list without invented names or consent" do
     @settings.update!(trip_quiz_email_enabled: true)
     [ { "email" => "quiz-preview@gmail.com" }, { "phone_raw" => "(415) 555-0134" } ].each do |contact|

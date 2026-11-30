@@ -42,7 +42,7 @@ module Leads
   # archiving; any other sign is soft and archives only when
   # SOFT_HITS_TO_ARCHIVE of them appear together.
   AUTO_ARCHIVE_HITS = %i[honeypot too_fast].freeze
-  FLAG_ONLY_HITS = %i[timing_missing automated_client gibberish_message].freeze
+  FLAG_ONLY_HITS = %i[timing_missing timing_mismatch automated_client gibberish_message].freeze
   SOFT_HITS_TO_ARCHIVE = 2
   DUPLICATE_WINDOW = 24.hours
 

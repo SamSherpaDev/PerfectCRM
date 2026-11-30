@@ -32,7 +32,8 @@ class LeadsTest < ActiveSupport::TestCase
     assert_not Leads.auto_archive?(hits.map(&:to_s)), "flag-only signs never archive"
     assert_equal "No form timing sent, Sent by a script or automated browser", Leads.spam_reason(hits)
     assert_not Leads.auto_archive?(%w[timing_missing automated_client gibberish_message name_matches_email])
-    assert Leads.auto_archive?(%w[automated_client name_matches_email timing_mismatch])
+    assert_not Leads.auto_archive?(%w[timing_mismatch name_matches_email]), "a stale send stamp never archives"
+    assert Leads.auto_archive?(%w[automated_client timing_mismatch name_matches_email disposable_domain])
     assert_not Leads.auto_archive?(%w[name_matches_email name_matches_email]), "one sign counted twice is still one sign"
     assert_not Leads.auto_archive?(nil)
 

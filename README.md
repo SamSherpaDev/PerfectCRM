@@ -930,7 +930,8 @@ within 3 seconds, or show two or more softer spam signs together (a bare link,
 an advert, a random-letter name, a throwaway email domain and the like)
 arrive already marked as spam in Archived, with their reasons shown; one
 softer sign alone only flags the inquiry, and so do a random-letter message,
-missing form timing, or a scripted send
+missing form timing, a form clock that does not match arrival, or a scripted
+send
 ([intake contract](docs/leads-intake.md#browser-mode-the-storefront-form)).
 These actions preserve the automatic spam score, fit,
 messages, and history; the timeline records who reviewed it. Confirmed spam

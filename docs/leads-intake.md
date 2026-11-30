@@ -116,21 +116,20 @@ live in `Leads::SpamSignals`). Scoring never rejects a request:
     public list in `config/disposable_email_domains.txt` (about 10,000 domains,
     CC0, refresh by replacing the file from the source named in its header).
   - `name_matches_email`: the email's local part matches the normalized name.
-  - `timing_mismatch` (browser sends only; a signed relay is never judged on
-    it): `timing.submitted_at` is more than 10 minutes from the moment the
-    request reached the server.
 - Flag-only signs (`Leads::FLAG_ONLY_HITS`) flag the inquiry for a look but
   never count toward archiving, alone or with other signs:
   - `gibberish_message`: at least half the message's words are random letters
     by the `gibberish_name` rule.
   - Browser sends only: `timing_missing` (no readable `timing.started_at` and
-    `timing.submitted_at`; the real form always sends both) and
-    `automated_client` (no browser `User-Agent`, or one naming a script or an
+    `timing.submitted_at`; the real form always sends both), `timing_mismatch`
+    (`timing.submitted_at` is more than 10 minutes from the moment the request
+    reached the server, as after a late retry of the same body or on a badly
+    set device clock), and `automated_client` (no browser `User-Agent`, or one naming a script or an
     automated browser such as curl, python or HeadlessChrome).
 - Send time is measured against the server clock: the browser's send stamp has
-  to agree with the server's receipt time, so the form's own fill time and the
-  under-3-seconds rule can no longer be passed with stale, replayed or absent
-  stamps. A script that invents a plausible start time just before sending still
+  to agree with the server's receipt time, so stale, replayed or absent stamps
+  behind the form's own fill time and the under-3-seconds rule are flagged for
+  a look. A script that invents a plausible start time just before sending still
   passes this check; closing that needs a start stamp issued by the server,
   which is a form change.
 - An archived inquiry is saved so nothing is ever silently deleted, but routed
